@@ -12,6 +12,8 @@ continuous cocycle lift. Thus the induced map in degree one is nonsurjective and
 inclusion of $K$ induces an injection in degree two.
 -/
 
+noncomputable section
+
 open OMA.S_mo_312158
 open Set Topology
 
@@ -49,6 +51,11 @@ private lemma dZero {G : ProfiniteGrp} {A : Type} [AddCommGroup A] [TopologicalS
   rw [Subsingleton.elim (g ∘ Fin.succ) (g ∘ Fin.castSucc)]
   simp
 
+private lemma oneTuple_eta {G : Type} (g : Fin 1 → G) :
+    (fun _ : Fin 1 => g 0) = g := by
+  funext j
+  rw [Subsingleton.elim j 0]
+
 private lemma dOne {G : ProfiniteGrp} {A : Type} [AddCommGroup A] [TopologicalSpace A]
     [IsTopologicalAddGroup A] (f : ContCochain G (trivialModule G A) 1) (g : Fin 2 → G) :
     contCoboundary G (trivialModule G A) 1 f g =
@@ -56,20 +63,10 @@ private lemma dOne {G : ProfiniteGrp} {A : Type} [AddCommGroup A] [TopologicalSp
   change f (g ∘ Fin.succ) + (∑ i : Fin 1, (-1 : ℤ) ^ (i.val + 1) • f (faceMerge i g)) +
       (-1 : ℤ) ^ (1 + 1) • f (g ∘ Fin.castSucc) = _
   rw [Fin.sum_univ_one]
-  have hs : g ∘ Fin.succ = (fun _ : Fin 1 => g 1) := by
-    funext j
-    fin_cases j
-    rfl
-  have hc : g ∘ Fin.castSucc = (fun _ : Fin 1 => g 0) := by
-    funext j
-    fin_cases j
-    rfl
-  have hm : faceMerge (0 : Fin 1) g = (fun _ : Fin 1 => g 0 * g 1) := by
-    funext j
-    fin_cases j
-    rfl
-  rw [hs, hc, hm]
+  rw [← oneTuple_eta (g ∘ Fin.succ), ← oneTuple_eta (g ∘ Fin.castSucc),
+    ← oneTuple_eta (faceMerge (0 : Fin 1) g)]
   simp [sub_eq_add_neg]
+  rfl
 
 private lemma oneCocycle_iff {G : ProfiniteGrp} {A : Type} [AddCommGroup A]
     [TopologicalSpace A] [IsTopologicalAddGroup A]
@@ -81,22 +78,13 @@ private lemma oneCocycle_iff {G : ProfiniteGrp} {A : Type} [AddCommGroup A]
     have hz := congrArg (fun c : ContCochain G (trivialModule G A) 2 => c ![x, y]) h
     rw [dOne] at hz
     change f (fun _ => y) - f (fun _ => x * y) + f (fun _ => x) = 0 at hz
-    calc
-      f (fun _ => x * y) =
-          f (fun _ => x) + f (fun _ => y) -
-            (f (fun _ => y) - f (fun _ => x * y) + f (fun _ => x)) := by abel
-      _ = _ := by rw [hz, sub_zero]
+    rw [add_comm, ← add_sub_assoc, sub_eq_zero] at hz
+    exact hz.symm
   · intro h
     ext g
     rw [dOne, h]
-    change f (fun _ => g 1) - (f (fun _ => g 0) + f (fun _ => g 1)) +
-      f (fun _ => g 0) = 0
+    rw [ContinuousMap.zero_apply]
     abel
-
-private lemma oneTuple_eta {G : Type} (g : Fin 1 → G) :
-    (fun _ : Fin 1 => g 0) = g := by
-  funext j
-  rw [Subsingleton.elim j 0]
 
 private lemma map_d {G : ProfiniteGrp} {A B : TopGModule G}
     (p : ContGModuleHom G A B) (n : ℕ) (f : ContCochain G A n) :
@@ -180,47 +168,21 @@ private abbrev V := ℕ → ZMod 2
 
 private abbrev G₀ : ProfiniteGrp := ProfiniteGrp.of (Multiplicative V)
 
-private def finiteSupport : Submodule (ZMod 2) V where
-  carrier := {x | ∃ N : ℕ, ∀ n ≥ N, x n = 0}
-  zero_mem' := ⟨0, fun _ _ => rfl⟩
-  add_mem' := by
-    rintro x y ⟨Nx, hx⟩ ⟨Ny, hy⟩
-    refine ⟨max Nx Ny, fun n hn => ?_⟩
-    change x n + y n = 0
-    rw [hx n (le_trans (le_max_left _ _) hn), hy n (le_trans (le_max_right _ _) hn), add_zero]
-  smul_mem' := by
-    rintro b x ⟨N, hx⟩
-    refine ⟨N, fun n hn => ?_⟩
-    change b • x n = 0
-    rw [hx n hn, smul_zero]
+private def finiteSupport : Submodule (ZMod 2) V := LinearMap.range Finsupp.lcoeFun
 
-private def extendZero (N : ℕ) (u : Fin N → ZMod 2) : V :=
-  fun n => if h : n < N then u ⟨n, h⟩ else 0
-
-private lemma extendZero_mem (N : ℕ) (u : Fin N → ZMod 2) :
-    extendZero N u ∈ finiteSupport :=
-  ⟨N, fun _n hn => dif_neg (Nat.not_lt.mpr hn)⟩
-
-private lemma countable_finiteSupport : Countable finiteSupport := by
-  apply Set.Countable.to_subtype
-  refine (countable_iUnion (fun N => countable_range (extendZero N))).mono ?_
-  rintro x ⟨N, hx⟩
-  refine mem_iUnion.mpr ⟨N, ⟨fun i => x i, ?_⟩⟩
-  funext n
-  by_cases hn : n < N
-  · simp [extendZero, hn]
-  · simp [extendZero, hn, hx n (Nat.le_of_not_gt hn)]
+private lemma countable_finiteSupport : Countable finiteSupport :=
+  (countable_range (Finsupp.lcoeFun : (ℕ →₀ ZMod 2) →ₗ[ZMod 2] V)).to_subtype
 
 private lemma dense_finiteSupport : Dense (finiteSupport : Set V) := by
   intro x
-  refine mem_closure_of_tendsto
-    (f := fun N => extendZero N (fun j => x j)) (b := Filter.atTop) ?_
-    (Filter.Eventually.of_forall fun N => extendZero_mem N _)
+  let f (s : Finset ℕ) := Finsupp.indicator s (fun i _ => x i)
+  refine mem_closure_of_tendsto (f := fun s => ⇑(f s)) (b := Filter.atTop) ?_
+    (Filter.Eventually.of_forall fun s => ⟨f s, rfl⟩)
   apply tendsto_pi_nhds.mpr
-  intro n
+  intro i
   rw [nhds_discrete, Filter.tendsto_pure]
-  filter_upwards [Filter.eventually_gt_atTop n] with N hn
-  simp [extendZero, hn]
+  filter_upwards [Filter.eventually_finset_mem_atTop i] with s hs
+  exact Finsupp.indicator_of_mem hs (fun j _ => x j)
 
 private def constantSeq : ZMod 2 →+ V where
   toFun b := fun _ => b
@@ -230,8 +192,9 @@ private def constantSeq : ZMod 2 →+ V where
 private lemma exists_character :
     ∃ χ : V →ₗ[ZMod 2] ZMod 2, χ (constantSeq 1) = 1 ∧ finiteSupport ≤ LinearMap.ker χ := by
   have hn : constantSeq 1 ∉ finiteSupport := by
-    rintro ⟨N, hN⟩
-    exact one_ne_zero (hN N le_rfl)
+    rintro ⟨u, hu⟩
+    obtain ⟨n, hn⟩ := u.support.finite_toSet.exists_notMem
+    exact one_ne_zero ((congrFun hu n).symm.trans (Finsupp.notMem_support_iff.mp hn))
   obtain ⟨χ, hχ, hker⟩ := Submodule.exists_le_ker_of_notMem hn
   refine ⟨χ, ?_, hker⟩
   generalize he : χ (constantSeq 1) = b at *
@@ -354,20 +317,12 @@ private lemma continuous_of_countable_factor {B : Type} [TopologicalSpace B] [T2
   apply continuous_of_continuousAt_zero a
   change Filter.Tendsto a (𝓝 0) (𝓝 (a 0))
   rw [nhds_discrete (ZMod 2), Filter.tendsto_pure, map_zero]
-  let W : Set V := (fun z => x + z) ⁻¹' interior (fibers b)
-  have hopen : IsOpen W := isOpen_interior.preimage (continuous_const.add continuous_id)
-  have hzero : (0 : V) ∈ W := by
-    change x + 0 ∈ interior (fibers b)
-    simpa only [add_zero] using hx
-  filter_upwards [hopen.mem_nhds hzero] with z hz
-  have h₁ : x + z ∈ fibers b :=
-    interior_subset (show x + z ∈ interior (fibers b) from hz)
-  have h₂ : x ∈ fibers b := interior_subset hx
-  change u (x + z) = b.val at h₁
-  change u x = b.val at h₂
-  have he := ha (x + z) x (h₁.trans h₂.symm)
-  rw [map_add, add_eq_left] at he
-  exact he
+  have ht : Filter.Tendsto (fun z : V => x + z) (𝓝 0) (𝓝 x) := by
+    simpa using (show Continuous (fun z : V => x + z) by fun_prop).tendsto 0
+  filter_upwards [ht (mem_interior_iff_mem_nhds.mp hx)] with z hz
+  have he := ha (x + z) x ((show u (x+z) = b.val from hz).trans
+    (show u x = b.val from (show x ∈ fibers b from interior_subset hx)).symm)
+  rwa [map_add, add_eq_left] at he
 
 private lemma continuous_character_comp (χ : V →ₗ[ZMod 2] ZMod 2)
     (hχ : χ (constantSeq 1) = 1) (hker : finiteSupport ≤ LinearMap.ker χ)
@@ -478,3 +433,4 @@ theorem OMA.solution : type_of% @OMA.S_mo_312158.main := by
     have hkerδ : x ∈ (δ 1).ker := hx
     rw [← (hδ 1).2.1] at hkerδ
     exact hkerδ
+
