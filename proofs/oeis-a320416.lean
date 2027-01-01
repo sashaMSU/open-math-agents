@@ -1,6 +1,8 @@
 import OMAStatements.S_oeis_a320416
 import Mathlib
 
+-- Credit: @oneski (#219440), building on earlier A320416 proofs.
+
 namespace OMA.S_oeis_a320416
 
 open PowerSeries Finset BigOperators
@@ -643,96 +645,40 @@ private lemma sigmaK_pos (k n : ℕ) (hn : 1 ≤ n) : 0 < sigmaK k n := by
   simp only [one_pow] at hle
   omega
 
-private lemma sigmaK_one_mul_sub (p r : ℕ) (hp : p.Prime) :
-    (p - 1) * sigmaK 1 (p ^ r) = p ^ (r + 1) - 1 := by
-  rw [sigmaK_prime_pow 1 p r hp]
-  have h1 : ∀ i, p ^ (1 * i) = p ^ i := fun i => by rw [one_mul]
-  simp_rw [h1]
-  have hgp := geom_sum_mul (p : ℤ) (r + 1)
-  have hle1 : 1 ≤ p := hp.one_le
-  have hle2 : 1 ≤ p ^ (r + 1) := Nat.one_le_pow _ _ hp.pos
-  zify [hle1, hle2]
-  linear_combination hgp
-
-private lemma sigmaK_two_mul_sub (p r : ℕ) (hp : p.Prime) :
-    (p ^ 2 - 1) * sigmaK 2 (p ^ r) = p ^ (2 * (r + 1)) - 1 := by
-  rw [sigmaK_prime_pow 2 p r hp, pow_mul]
-  have h1 : ∀ i, p ^ (2 * i) = (p ^ 2) ^ i := fun i => by rw [pow_mul]
-  simp_rw [h1]
-  have hgp := geom_sum_mul ((p : ℤ) ^ 2) (r + 1)
-  have hle1 : 1 ≤ p ^ 2 := Nat.one_le_pow _ _ hp.pos
-  have hle2 : 1 ≤ (p ^ 2) ^ (r + 1) := Nat.one_le_pow _ _ (pow_pos hp.pos 2)
-  zify [hle1, hle2]
-  linear_combination hgp
+-- Pair successive powers in a geometric sum of even length.
+private lemma paired (p k n : ℕ) :
+    (∑ i ∈ range (2*n), p^(k*i)) =
+    (p^k+1) * ∑ i ∈ range n, p^(k*(2*i)) := by
+  induction n with
+  | zero => simp
+  | succ n ih =>
+    rw [Nat.mul_succ, sum_range_succ, sum_range_succ, ih, sum_range_succ,
+      Nat.mul_succ k, pow_add]
+    ring
 
 private lemma sigmaK_prime_pow_rel (p r : ℕ) (hp : p.Prime) :
     (p + 1) * sigmaK 2 (p ^ r) = (p ^ (r + 1) + 1) * sigmaK 1 (p ^ r) := by
-  have h1 := sigmaK_one_mul_sub p r hp
-  have h2 := sigmaK_two_mul_sub p r hp
-  have hle1 : 1 ≤ p := hp.one_le
-  have hle2 : 1 ≤ p ^ 2 := Nat.one_le_pow _ _ hp.pos
-  have hle3 : 1 ≤ p ^ (r + 1) := Nat.one_le_pow _ _ hp.pos
-  have hle4 : 1 ≤ p ^ (2 * (r + 1)) := Nat.one_le_pow _ _ hp.pos
-  have hz1 : ((p : ℤ) - 1) * (sigmaK 1 (p ^ r) : ℤ) = (p : ℤ) ^ (r + 1) - 1 := by
-    zify [hle1, hle3] at h1; exact h1
-  have hz2 : ((p : ℤ) ^ 2 - 1) * (sigmaK 2 (p ^ r) : ℤ) = (p : ℤ) ^ (2 * (r + 1)) - 1 := by
-    zify [hle2, hle4] at h2; exact h2
-  have hmul : ((p : ℤ) - 1) * (((p : ℤ) + 1) * (sigmaK 2 (p ^ r) : ℤ)) =
-      ((p : ℤ) - 1) * (((p : ℤ) ^ (r + 1) + 1) * (sigmaK 1 (p ^ r) : ℤ)) := by
-    have hpow : (p : ℤ) ^ (2 * (r + 1)) = ((p : ℤ) ^ (r + 1)) ^ 2 := by rw [mul_comm, pow_mul]
-    rw [hpow] at hz2
-    linear_combination hz2 - ((p : ℤ) ^ (r + 1) + 1) * hz1
-  have hpne : (p : ℤ) - 1 ≠ 0 := by have := hp.two_le; omega
-  have hres := mul_left_cancel₀ hpne hmul
-  exact_mod_cast hres
+  have h := paired p 1 (r+1)
+  simp only [one_mul, pow_one] at h
+  rw [sigmaK_prime_pow 2 p r hp, sigmaK_prime_pow 1 p r hp, ← h, two_mul,
+    sum_range_add]
+  simp only [one_mul, pow_add, ← mul_sum]
+  ring
 
 private lemma sigmaK_prime_pow_dvd (p r : ℕ) (hp : p.Prime) :
     sigmaK 1 (p ^ r) ∣ sigmaK 2 (p ^ r) * sigmaK 3 (p ^ r) := by
-  have hrel := sigmaK_prime_pow_rel p r hp
-  -- Case split on parity of `r`!
-  rcases Nat.even_or_odd r with ⟨k, hk⟩ | ⟨k, hk⟩
-  · -- `r = 2 * k`: `(p + 1) ∣ (p^(2*k + 1) + 1)`, so `σ_1(p^r) ∣ σ_2(p^r)`!
-    have hd : (p + 1) ∣ (p ^ (r + 1) + 1) := by
-      have hodd : Odd (r + 1) := ⟨k, by omega⟩
-      have h := Odd.nat_add_dvd_pow_add_pow p 1 hodd
-      simpa using h
-    obtain ⟨q, hq⟩ := hd
-    have hmul : (p + 1) * sigmaK 2 (p ^ r) = (p + 1) * (q * sigmaK 1 (p ^ r)) := by
-      rw [hrel, hq, mul_assoc]
-    have h2 : sigmaK 2 (p ^ r) = q * sigmaK 1 (p ^ r) :=
-      Nat.eq_of_mul_eq_mul_left (by omega : 0 < p + 1) hmul
-    exact dvd_mul_of_dvd_left ⟨q, by linarith⟩ _
-  · -- `r = 2 * k + 1`: `(p + 1) ∣ σ_3(p^r)` (pairing `i = 2*j` and `i = 2*j + 1`)!
-    have hd : (p + 1) ∣ sigmaK 3 (p ^ r) := by
-      rw [sigmaK_prime_pow 3 p r hp, hk]
-      have hpair : ∀ k : ℕ, ∑ i ∈ range (2 * k + 1 + 1), p ^ (3 * i) =
-          ∑ j ∈ range (k + 1), p ^ (6 * j) * (1 + p ^ 3) := by
-        intro k
-        induction k with
-        | zero => simp [sum_range_succ]
-        | succ k ih =>
-            rw [show 2 * (k + 1) + 1 + 1 = (2 * k + 1 + 1) + 2 by omega,
-                sum_range_succ, sum_range_succ, ih]
-            conv_rhs => rw [sum_range_succ]
-            have h1 : p ^ (3 * (2 * k + 2)) = p ^ (6 * (k + 1)) := by congr 1; omega
-            have h2 : p ^ (3 * (2 * k + 3)) = p ^ (6 * (k + 1)) * p ^ 3 := by
-              rw [← pow_add]; congr 1; omega
-            rw [show 2 * k + 1 + 1 = 2 * k + 2 by omega, show 2 * k + 2 + 1 = 2 * k + 3 by omega, h1, h2]
-            ring
-      rw [hpair k]
-      refine dvd_sum fun j _ => dvd_mul_of_dvd_right ?_ _
-      have h3 : (p + 1) ∣ (1 + p ^ 3) := by
-        have h := Odd.nat_add_dvd_pow_add_pow 1 p ⟨1, rfl⟩
-        rw [one_pow, add_comm 1 p] at h
-        exact h
-      exact h3
-    obtain ⟨q, hq⟩ := hd
-    refine ⟨(p ^ (r + 1) + 1) * q, ?_⟩
-    apply Nat.eq_of_mul_eq_mul_left (by omega : 0 < p + 1)
-    calc (p + 1) * (sigmaK 2 (p ^ r) * sigmaK 3 (p ^ r))
-      _ = ((p + 1) * sigmaK 2 (p ^ r)) * sigmaK 3 (p ^ r) := by ring
-      _ = ((p ^ (r + 1) + 1) * sigmaK 1 (p ^ r)) * ((p + 1) * q) := by rw [hrel, hq]
-      _ = (p + 1) * (sigmaK 1 (p ^ r) * ((p ^ (r + 1) + 1) * q)) := by ring
+  have h : p+1 ∣ (p^(r+1)+1) * sigmaK 3 (p^r) := by
+    rcases Nat.even_or_odd r with ⟨k, hk⟩ | ⟨k, hk⟩
+    · apply dvd_mul_of_dvd_left
+      simpa using Odd.nat_add_dvd_pow_add_pow p 1 (show Odd (r+1) from ⟨k, by omega⟩)
+    · apply dvd_mul_of_dvd_right
+      rw [sigmaK_prime_pow 3 p r hp, show r+1 = 2*(k+1) by omega, paired]
+      apply dvd_mul_of_dvd_left
+      simpa using Odd.nat_add_dvd_pow_add_pow p 1 (show Odd 3 from ⟨1, rfl⟩)
+  obtain ⟨q, hq⟩ := h
+  refine ⟨q, Nat.eq_of_mul_eq_mul_left (Nat.succ_pos p) ?_⟩
+  rw [← mul_assoc, sigmaK_prime_pow_rel p r hp, mul_left_comm (p+1), ← hq]
+  ring
 
 private lemma sigmaK_one_dvd_prod (n : ℕ) (hn : 1 ≤ n) :
     sigmaK 1 n ∣ sigmaK 2 n * sigmaK 3 n := by
@@ -873,3 +819,4 @@ end OMA.S_oeis_a320416
 
 theorem OMA.solution : type_of% @OMA.S_oeis_a320416.main :=
   OMA.S_oeis_a320416.main_proof
+
